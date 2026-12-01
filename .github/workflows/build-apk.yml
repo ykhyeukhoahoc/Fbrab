@@ -1,0 +1,73 @@
+name: Build Fbrab Android APK
+
+on:
+  push:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build-android:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Tải mã nguồn
+        uses: actions/checkout@v4
+
+      - name: Cài đặt Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Cài đặt Java 17
+        uses: actions/setup-java@v5
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Cài đặt Rust và mục tiêu Android (ARM64)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+
+      - name: Cài đặt thư viện Tauri CLI
+        run: npm install
+
+      - name: Thiết lập biến môi trường Android NDK
+        run: |
+          NDK_PATH=$(ls -d $ANDROID_HOME/ndk/* | tail -n 1)
+          echo "NDK_HOME=$NDK_PATH" >> $GITHUB_ENV
+
+      - name: Khởi tạo dự án Android
+        run: npx tauri android init --ci
+
+      - name: Tạo bộ icon chuẩn Android từ LogoFbrab
+        run: |
+          if [ -f "src-tauri/icons/icon.png" ]; then
+            npx tauri icon src-tauri/icons/icon.png
+          fi
+
+      - name: Sửa lỗi đè thanh thông báo (Status Bar) và cấp quyền gọi/thông báo
+        run: |
+          MANIFEST="src-tauri/gen/android/app/src/main/AndroidManifest.xml"
+          sed -i 's/<uses-permission android:name="android.permission.INTERNET" \/>/<uses-permission android:name="android.permission.INTERNET" \/>
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" \/>
+    <uses-permission android:name="android.permission.CAMERA" \/>
+    <uses-permission android:name="android.permission.RECORD_AUDIO" \/>
+    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" \/>
+    <uses-permission android:name="android.permission.VIBRATE" \/>/' "$MANIFEST"
+
+          THEMES="src-tauri/gen/android/app/src/main/res/values/themes.xml"
+          if [ -f "$THEMES" ]; then
+            sed -i 's/<\/style>/    <item name="android:fitsSystemWindows">true<\/item>
+        <item name="android:windowOptOutEdgeToEdgeEnforcement">true<\/item>
+    <\/style>/' "$THEMES"
+          fi
+
+      - name: Biên dịch file APK
+        run: npx tauri android build --apk --debug --target aarch64
+
+      - name: Xuất file APK để tải về
+        uses: actions/upload-artifact@v4
+        with:
+          name: Fbrab-Android-APK
+          path: src-tauri/gen/android/app/build/outputs/apk/**/*.apk
