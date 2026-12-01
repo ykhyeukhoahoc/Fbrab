@@ -48,20 +48,41 @@ jobs:
 
       - name: Sửa lỗi đè thanh thông báo (Status Bar) và cấp quyền gọi/thông báo
         run: |
-          MANIFEST="src-tauri/gen/android/app/src/main/AndroidManifest.xml"
-          sed -i 's/<uses-permission android:name="android.permission.INTERNET" \/>/<uses-permission android:name="android.permission.INTERNET" \/>
-    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" \/>
-    <uses-permission android:name="android.permission.CAMERA" \/>
-    <uses-permission android:name="android.permission.RECORD_AUDIO" \/>
-    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" \/>
-    <uses-permission android:name="android.permission.VIBRATE" \/>/' "$MANIFEST"
+          python3 - << 'EOF'
+          import os
 
-          THEMES="src-tauri/gen/android/app/src/main/res/values/themes.xml"
-          if [ -f "$THEMES" ]; then
-            sed -i 's/<\/style>/    <item name="android:fitsSystemWindows">true<\/item>
-        <item name="android:windowOptOutEdgeToEdgeEnforcement">true<\/item>
-    <\/style>/' "$THEMES"
-          fi
+          manifest = "src-tauri/gen/android/app/src/main/AndroidManifest.xml"
+          if os.path.exists(manifest):
+              with open(manifest, "r", encoding="utf-8") as f:
+                  content = f.read()
+              perms = (
+                  '<uses-permission android:name="android.permission.INTERNET" />\n'
+                  '    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />\n'
+                  '    <uses-permission android:name="android.permission.CAMERA" />\n'
+                  '    <uses-permission android:name="android.permission.RECORD_AUDIO" />\n'
+                  '    <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />\n'
+                  '    <uses-permission android:name="android.permission.VIBRATE" />'
+              )
+              content = content.replace(
+                  '<uses-permission android:name="android.permission.INTERNET" />',
+                  perms
+              )
+              with open(manifest, "w", encoding="utf-8") as f:
+                  f.write(content)
+
+          themes = "src-tauri/gen/android/app/src/main/res/values/themes.xml"
+          if os.path.exists(themes):
+              with open(themes, "r", encoding="utf-8") as f:
+                  content = f.read()
+              patch = (
+                  '        <item name="android:fitsSystemWindows">true</item>\n'
+                  '        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>\n'
+                  '    </style>'
+              )
+              content = content.replace('</style>', patch, 1)
+              with open(themes, "w", encoding="utf-8") as f:
+                  f.write(content)
+          EOF
 
       - name: Biên dịch file APK
         run: npx tauri android build --apk --debug --target aarch64
