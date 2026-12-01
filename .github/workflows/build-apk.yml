@@ -32,6 +32,32 @@ jobs:
       - name: Cài đặt thư viện Tauri CLI
         run: npm install
 
+      - name: Tự động tìm và chuẩn hóa logo thành src-tauri/icons/icon.png
+        run: |
+          python3 - << 'EOF'
+          import os, shutil
+
+          target = "src-tauri/icons/icon.png"
+          os.makedirs("src-tauri/icons", exist_ok=True)
+
+          if not os.path.exists(target):
+              found = None
+              for root, dirs, files in os.walk("."):
+                  if any(skip in root for skip in ["node_modules", ".git", "target", "gen"]):
+                      continue
+                  for f in files:
+                      if f.lower().endswith(".png"):
+                          found = os.path.join(root, f)
+                          break
+                  if found:
+                      break
+              if found:
+                  shutil.copy2(found, target)
+                  print("Đã tự động lấy logo từ:", found)
+              else:
+                  raise FileNotFoundError("Không tìm thấy file ảnh .png nào trong dự án!")
+          EOF
+
       - name: Thiết lập biến môi trường Android NDK
         run: |
           NDK_PATH=$(ls -d $ANDROID_HOME/ndk/* | tail -n 1)
@@ -41,16 +67,14 @@ jobs:
         run: npx tauri android init --ci
 
       - name: Tạo bộ icon chuẩn Android từ LogoFbrab
-        run: |
-          if [ -f "src-tauri/icons/icon.png" ]; then
-            npx tauri icon src-tauri/icons/icon.png
-          fi
+        run: npx tauri icon src-tauri/icons/icon.png
 
-      - name: Sửa lỗi đè thanh thông báo (Status Bar) và cấp quyền gọi/thông báo
+      - name: Sửa lỗi đè thanh trạng thái (dọc/ngang) và cấp quyền gọi/thông báo
         run: |
           python3 - << 'EOF'
           import os
 
+          # 1. Cấp quyền Camera, Micro, Thông báo
           manifest = "src-tauri/gen/android/app/src/main/AndroidManifest.xml"
           if os.path.exists(manifest):
               with open(manifest, "r", encoding="utf-8") as f:
@@ -70,18 +94,41 @@ jobs:
               with open(manifest, "w", encoding="utf-8") as f:
                   f.write(content)
 
-          themes = "src-tauri/gen/android/app/src/main/res/values/themes.xml"
-          if os.path.exists(themes):
-              with open(themes, "r", encoding="utf-8") as f:
-                  content = f.read()
-              patch = (
-                  '        <item name="android:fitsSystemWindows">true</item>\n'
-                  '        <item name="android:windowOptOutEdgeToEdgeEnforcement">true</item>\n'
-                  '    </style>'
-              )
-              content = content.replace('</style>', patch, 1)
-              with open(themes, "w", encoding="utf-8") as f:
-                  f.write(content)
+          # 2. Chèn mã Kotlin ép khung hiển thị né thanh trạng thái & tai thỏ ở cả hướng dọc và ngang
+          java_root = "src-tauri/gen/android/app/src/main/java"
+          for root, _, files in os.walk(java_root):
+              for file in files:
+                  if file == "MainActivity.kt":
+                      path = os.path.join(root, file)
+                      with open(path, "r", encoding="utf-8") as f:
+                          first_line = f.readline().strip()
+                      pkg = first_line if first_line.startswith("package ") else "package com.custom.fbrab"
+                      kt_code = f"""{pkg}
+
+          import android.graphics.Color
+          import android.os.Bundle
+          import android.view.View
+          import androidx.core.view.ViewCompat
+          import androidx.core.view.WindowInsetsCompat
+
+          class MainActivity : TauriActivity() {{
+              override fun onCreate(savedInstanceState: Bundle?) {{
+                  super.onCreate(savedInstanceState)
+                  val contentView = findViewById<View>(android.R.id.content)
+                  contentView.setBackgroundColor(Color.parseColor("#18191A"))
+                  ViewCompat.setOnApplyWindowInsetsListener(contentView) {{ view, insets ->
+                      val bars = insets.getInsets(
+                          WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+                      )
+                      view.setPadding(bars.left, bars.top, bars.right, bars.bottom)
+                      insets
+                  }}
+              }}
+          }}
+          """
+                      with open(path, "w", encoding="utf-8") as f:
+                          f.write("\n".join(line[10:] if line.startswith("          ") else line for line in kt_code.splitlines()) + "\n")
+                      print("Đã vá MainActivity.kt tại:", path)
           EOF
 
       - name: Biên dịch file APK
